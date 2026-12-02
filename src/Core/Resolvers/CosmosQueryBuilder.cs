@@ -286,22 +286,26 @@ namespace Azure.DataApiBuilder.Core.Resolvers
             string predicateString;
             if (predicate.Left is not null)
             {
+                // Resolve each operand exactly once: and/or chains are right-nested, so resolving
+                // Right more than once per level makes building exponential in the chain length.
+                string left = ResolveOperand(predicate.Left);
+                string right = ResolveOperand(predicate.Right);
                 if (predicate.Op == PredicateOperation.ARRAY_CONTAINS || predicate.Op == PredicateOperation.NOT_ARRAY_CONTAINS)
                 {
-                    predicateString = $" {Build(predicate.Op)} ( {ResolveOperand(predicate.Left)}, {ResolveOperand(predicate.Right)})";
+                    predicateString = $" {Build(predicate.Op)} ( {left}, {right})";
                 }
-                else if (TryBuildCaseInsensitive(predicate, out string? ciPredicate))
+                else if (TryBuildCaseInsensitive(predicate.Op, left, right, out string? ciPredicate))
                 {
                     predicateString = ciPredicate!;
                 }
-                else if (ResolveOperand(predicate.Right).Equals(GQLFilterParser.NullStringValue))
+                else if (right.Equals(GQLFilterParser.NullStringValue))
                 {
                     // For Binary predicates:
-                    predicateString = $" {Build(predicate.Op)} IS_NULL({ResolveOperand(predicate.Left)})";
+                    predicateString = $" {Build(predicate.Op)} IS_NULL({left})";
                 }
                 else
                 {
-                    predicateString = $"{ResolveOperand(predicate.Left)} {Build(predicate.Op)} {ResolveOperand(predicate.Right)} ";
+                    predicateString = $"{left} {Build(predicate.Op)} {right} ";
                 }
             }
             else
@@ -325,12 +329,9 @@ namespace Azure.DataApiBuilder.Core.Resolvers
         /// built-ins (StringEquals, CONTAINS, STARTSWITH, ENDSWITH) with the
         /// optional ignoreCase=true argument. Returns false for any non-CI op.
         /// </summary>
-        private bool TryBuildCaseInsensitive(Predicate predicate, out string? predicateString)
+        private static bool TryBuildCaseInsensitive(PredicateOperation op, string left, string right, out string? predicateString)
         {
-            string left = ResolveOperand(predicate.Left);
-            string right = ResolveOperand(predicate.Right);
-
-            switch (predicate.Op)
+            switch (op)
             {
                 case PredicateOperation.CI_STRING_EQUALS:
                     predicateString = $"StringEquals({left}, {right}, true)";
