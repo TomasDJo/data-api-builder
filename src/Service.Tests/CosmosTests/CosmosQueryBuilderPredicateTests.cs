@@ -43,5 +43,32 @@ namespace Azure.DataApiBuilder.Service.Tests.CosmosTests
             string expected = "(" + string.Join(" OR ", Enumerable.Range(0, count).Select(i => $"c.f = @param{i}")) + " )";
             Assert.AreEqual(expected, actual);
         }
+
+        /// <summary>
+        /// Mixed and/or with IS NULL, case-insensitive, ARRAY_CONTAINS and plain operands:
+        /// pins the SQL of every binary branch that shares the once-resolved operands.
+        /// </summary>
+        [TestMethod]
+        public void Build_MixedPredicate_EmitsEveryBranch()
+        {
+            static PredicateOperand Col(string name) => new(new Column(tableSchema: string.Empty, tableName: "c", columnName: name, tableAlias: "c"));
+            static PredicateOperand P(PredicateOperand l, PredicateOperation op, PredicateOperand r) => new(new Predicate(l, op, r));
+
+            Predicate inner = GQLFilterParser.MakeChainPredicate(new List<PredicateOperand>
+            {
+                P(Col("b"), PredicateOperation.Equal, new PredicateOperand("@p0")),
+                P(Col("c"), PredicateOperation.CI_CONTAINS, new PredicateOperand("@p1")),
+                P(Col("d"), PredicateOperation.ARRAY_CONTAINS, new PredicateOperand("@p2")),
+            }, PredicateOperation.OR);
+            Predicate root = GQLFilterParser.MakeChainPredicate(new List<PredicateOperand>
+            {
+                P(Col("a"), PredicateOperation.IS, new PredicateOperand(GQLFilterParser.NullStringValue)),
+                new(inner),
+            }, PredicateOperation.AND);
+
+            string actual = Regex.Replace(new TestCosmosQueryBuilder().BuildPredicate(root), @"\s+", " ");
+
+            Assert.AreEqual("( IS_NULL(c.a) AND (c.b = @p0 OR CONTAINS(c.c, @p1, true) OR ARRAY_CONTAINS ( c.d, @p2) ) )", actual);
+        }
     }
 }
