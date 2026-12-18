@@ -298,10 +298,13 @@ namespace Azure.DataApiBuilder.Core.Resolvers
                 {
                     predicateString = ciPredicate!;
                 }
-                else if (right.Equals(GQLFilterParser.NullStringValue))
+                else if (predicate.Op is PredicateOperation.IS or PredicateOperation.IS_NOT)
                 {
-                    // For Binary predicates:
-                    predicateString = $" {Build(predicate.Op)} IS_NULL({left})";
+                    // IS_NULL is false for a missing property, but GraphQL returns null for it,
+                    // so a missing property has to count as null.
+                    predicateString = predicate.Op == PredicateOperation.IS
+                        ? $"(NOT IS_DEFINED({left}) OR IS_NULL({left}))"
+                        : $"(IS_DEFINED({left}) AND NOT IS_NULL({left}))";
                 }
                 else
                 {

@@ -68,7 +68,26 @@ namespace Azure.DataApiBuilder.Service.Tests.CosmosTests
 
             string actual = Regex.Replace(new TestCosmosQueryBuilder().BuildPredicate(root), @"\s+", " ");
 
-            Assert.AreEqual("( IS_NULL(c.a) AND (c.b = @p0 OR CONTAINS(c.c, @p1, true) OR ARRAY_CONTAINS ( c.d, @p2) ) )", actual);
+            Assert.AreEqual("((NOT IS_DEFINED(c.a) OR IS_NULL(c.a)) AND (c.b = @p0 OR CONTAINS(c.c, @p1, true) OR ARRAY_CONTAINS ( c.d, @p2) ) )", actual);
+        }
+
+        /// <summary>
+        /// GraphQL returns null for a missing property, so isNull must treat a missing property as null.
+        /// The emitted SQL is parenthesised so it composes inside and/or/not.
+        /// </summary>
+        [DataTestMethod]
+        [DataRow(PredicateOperation.IS, "(NOT IS_DEFINED(c.a) OR IS_NULL(c.a))", DisplayName = "isNull: true")]
+        [DataRow(PredicateOperation.IS_NOT, "(IS_DEFINED(c.a) AND NOT IS_NULL(c.a))", DisplayName = "isNull: false")]
+        public void Build_IsNull_TreatsMissingPropertyAsNull(PredicateOperation op, string expected)
+        {
+            static PredicateOperand Col(string name) => new(new Column(tableSchema: string.Empty, tableName: "c", columnName: name, tableAlias: "c"));
+            Predicate isNull = new(Col("a"), op, new PredicateOperand(GQLFilterParser.NullStringValue));
+            Predicate equal = new(Col("b"), PredicateOperation.Equal, new PredicateOperand("@p0"));
+            Predicate or = GQLFilterParser.MakeChainPredicate(new List<PredicateOperand> { new(isNull), new(equal) }, PredicateOperation.OR);
+
+            TestCosmosQueryBuilder builder = new();
+            Assert.AreEqual(expected, builder.BuildPredicate(isNull));
+            Assert.AreEqual($"({expected} OR c.b = @p0 )", Regex.Replace(builder.BuildPredicate(or), @"\s+", " "));
         }
     }
 }
