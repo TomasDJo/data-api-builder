@@ -833,7 +833,7 @@ namespace Azure.DataApiBuilder.Service.Tests.CosmosTests
                 }
             }";
 
-            string dbQuery = "select c.name, c.age from c where NOT IS_NULL(c.age)";
+            string dbQuery = "select c.name, c.age from c where IS_DEFINED(c.age) AND NOT IS_NULL(c.age)";
             await ExecuteAndValidateResult(_graphQLQueryName, gqlQuery, dbQuery);
         }
 
@@ -853,8 +853,34 @@ namespace Azure.DataApiBuilder.Service.Tests.CosmosTests
                 }
             }";
 
-            string dbQuery = "select c.name, c.age from c where IS_NULL(c.age)";
+            string dbQuery = "select c.name, c.age from c where NOT IS_DEFINED(c.age) OR IS_NULL(c.age)";
             await ExecuteAndValidateResult(_graphQLQueryName, gqlQuery, dbQuery, ignoreBlankResults: true);
+        }
+
+        /// <summary>
+        /// A document without the property matches isNull: true and not isNull: false.
+        /// </summary>
+        [DataTestMethod]
+        [DataRow("true", true)]
+        [DataRow("false", false)]
+        public async Task TestIsNullOnMissingField(string isNull, bool expectMatch)
+        {
+            string id = System.Guid.NewGuid().ToString();
+            CosmosClientProvider cosmosClientProvider = _application.Services.GetService<CosmosClientProvider>();
+            CosmosClient cosmosClient = cosmosClientProvider.Clients[cosmosClientProvider.RuntimeConfigProvider.GetConfig().DefaultDataSourceName];
+            await cosmosClient.GetContainer(DATABASE_NAME, _containerName).CreateItemAsync<object>(new { id, name = "NoAge" }, new PartitionKey(id));
+
+            string gqlQuery = @"{
+                planets(first: 10, " + QueryBuilder.FILTER_FIELD_NAME + @" : {and: [{name: {eq: ""NoAge""}}, {age: {isNull: " + isNull + @"}}]})
+                {
+                    items {
+                        id
+                    }
+                }
+            }";
+
+            JsonElement actual = await ExecuteGraphQLRequestAsync(_graphQLQueryName, query: gqlQuery);
+            Assert.AreEqual(expectMatch ? 1 : 0, actual.GetProperty("items").GetArrayLength());
         }
 
         /// <summary>
@@ -873,7 +899,7 @@ namespace Azure.DataApiBuilder.Service.Tests.CosmosTests
                 }
             }";
 
-            string dbQuery = "select c.name, c.age from c where IS_NULL(c.name)";
+            string dbQuery = "select c.name, c.age from c where NOT IS_DEFINED(c.name) OR IS_NULL(c.name)";
             await ExecuteAndValidateResult(_graphQLQueryName, gqlQuery, dbQuery, ignoreBlankResults: true);
         }
 
@@ -893,7 +919,7 @@ namespace Azure.DataApiBuilder.Service.Tests.CosmosTests
                 }
             }";
 
-            string dbQuery = "select c.name, c.age from c where NOT IS_NULL(c.name)";
+            string dbQuery = "select c.name, c.age from c where IS_DEFINED(c.name) AND NOT IS_NULL(c.name)";
             await ExecuteAndValidateResult(_graphQLQueryName, gqlQuery, dbQuery);
         }
 
